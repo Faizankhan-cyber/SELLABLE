@@ -301,7 +301,28 @@
     $('#batchResults').hidden=true;
     $('#orderError').textContent='';
     $('#originNote').hidden=true;
+    showChanges();
     $('#reviewRows').replaceChildren();
+  }
+  // Compare the draft with the imported baskets, so an edit that was reverted does not show.
+  function showChanges(){
+    const rows=[];
+    let orders=0;
+    for(const {id,basket,original} of groups){
+      const skus=new Set([...original.keys(),...basket.keys()]);
+      const changed=[...skus].filter(sku=>original.get(sku)!==basket.get(sku));
+      if(changed.length)orders++;
+      for(const sku of changed){
+        const row=el('tr','');
+        row.append(el('td',id),el('td',sku),el('td',original.get(sku)??'Not in order'),el('td',basket.get(sku)??'Removed'));
+        rows.push(row);
+      }
+    }
+    const view=$('#changedOrders');
+    view.hidden=!rows.length;
+    if(!rows.length)view.open=false;
+    view.querySelector('summary').textContent=orders+(orders===1?' order differs':' orders differ')+' from the imported file';
+    view.querySelector('tbody').replaceChildren(...rows);
   }
   function parseOrders(text){
     // Orders flag 4–5 cells as invalid and reject wider records outright.
@@ -363,6 +384,7 @@
       results.length+' orders  /  '+(results.length-invalid-ready)+' blocked  /  '+ready+' ready for review  /  '+invalid+' invalid':
       'Enter a valid whole rupee limit to review orders.';
     if(!valid)results=[];
+    showChanges();
     showOrders();
   }
   function showOrders(){
@@ -414,7 +436,9 @@
   }
   function accept(text){
     const parsed=parseOrders(text);
-    clearOrders();groups=parsed;
+    clearOrders();
+    // Edits replace `basket` and never change a Map in place, so `original` stays as imported.
+    groups=parsed.map(group=>({...group,original:group.basket}));
     $('#filter').value=$('#findOrder').value='';
     pageSize=40;evaluateOrders();
   }

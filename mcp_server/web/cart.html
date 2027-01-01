@@ -24,6 +24,8 @@
 <div id="breakdown" role="group" aria-label="Filter by reason"></div>
 <p id="stockWarning" hidden role="status"></p>
 <p id="draftInfo"></p>
+<details id="changedOrders" hidden><summary></summary>
+<table><thead><tr><th>Order</th><th>SKU</th><th>Imported</th><th>Draft</th></tr></thead><tbody></tbody></table></details>
 <div class="filters"><label>Show <select id="filter"><option value="">All orders</option><option value="blocked">Blocked only</option><option value="PENDING">Ready for review</option><option value="INVALID">Invalid only</option><option value="R1_BUDGET">Budget</option><option value="STOCK">Stock</option><option value="R2_FORBIDDEN">Category</option></select></label>
 <label>Find order <input type="search" placeholder="Order ID or SKU" id="findOrder"></label></div>
 <div id="reviewRows"></div>

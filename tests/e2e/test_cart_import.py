@@ -316,6 +316,74 @@ def test_order_review_private_edits_stock_and_exports(tmp_path):
         browser.close()
 
 
+def test_order_review_shows_only_net_changes():
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        page = browser.new_page()
+        page.set_default_timeout(4500)
+        page.route("**/*", lambda route: route.abort())
+        page.set_content(landing("localhost:8765", True))
+        page.locator('nav a[href="#studio"]').click()
+        page.locator(".actions .primary").click()
+        page.locator("#cap").fill("5000")
+        view = page.locator("#changedOrders")
+
+        def load(body):
+            page.locator("#ordersFile").set_input_files({
+                "name": "orders.csv", "mimeType": "text/csv", "buffer": body.encode()
+            })
+
+        def edit(order, *buttons):
+            page.get_by_role("button", name=f"Inspect {order}").click()
+            for name in buttons:
+                page.get_by_role("button", name=name, exact=True).click()
+            page.locator("#updateOrder").click()
+            pw.expect(page.locator("#batchResults")).to_be_visible()
+
+        def changes():
+            pw.expect(view.locator("table")).to_be_visible()
+            return [row.split("\t") for row in view.locator("tbody tr").all_inner_texts()]
+
+        load("order_id,sku,qty\nA1,PAD-21,2\nA1,INK-11,1\nA2,PAD-21,1")
+        pw.expect(page.locator("#batchCount")).to_contain_text("2 orders")
+        pw.expect(view).to_be_hidden()
+
+        # Two edits of one order count once, against the imported file.
+        edit("A1", "Increase PAD-21")
+        edit("A1", "Increase PAD-21", "Remove INK-11")
+        pw.expect(view.locator("summary")).to_have_text("1 order differs from the imported file")
+        view.locator("summary").click()
+        assert changes() == [["A1", "PAD-21", "2", "4"], ["A1", "INK-11", "1", "Removed"]]
+
+        # A different order gets a product that it did not have. Undo takes only that back.
+        page.get_by_role("button", name="Inspect A2").click()
+        page.locator("#lookup").fill("INK-11")
+        page.locator("#add").click()
+        page.locator("#updateOrder").click()
+        pw.expect(view.locator("summary")).to_have_text("2 orders differ from the imported file")
+        assert changes()[2:] == [["A2", "INK-11", "Not in order", "1"]]
+        page.locator("#undoEdit").click()
+        pw.expect(view.locator("tbody tr")).to_have_count(2)
+
+        # Editing the order back to what was imported leaves nothing to show.
+        page.get_by_role("button", name="Inspect A1").click()
+        page.locator("#lookup").fill("INK-11")
+        page.locator("#add").click()
+        for _ in range(2):
+            page.get_by_role("button", name="Decrease PAD-21").click()
+        page.locator("#updateOrder").click()
+        pw.expect(page.locator("#draftInfo")).to_contain_text("3 edits")
+        pw.expect(view).to_be_hidden()
+
+        edit("A2", "Increase PAD-21")
+        pw.expect(view).to_be_visible()
+        load("order_id,sku,qty\nA2,PAD-21,1")
+        pw.expect(page.locator("#batchCount")).to_contain_text("1 orders")
+        pw.expect(view).to_be_hidden()
+        assert view.locator("tbody tr").count() == 0
+        browser.close()
+
+
 def test_csv_errors_name_the_row_of_the_file():
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
