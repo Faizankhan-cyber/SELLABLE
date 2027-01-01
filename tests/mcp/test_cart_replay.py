@@ -102,6 +102,50 @@ def test_replay_keeps_fixture_catalog_and_database_local(tmp_path, monkeypatch):
     assert server.tool_get_product("XKIDS-001")["sku"] == "XKIDS-001"
 
 
+EXPLAINED = [
+    # a changed quantity also moves the total away from the baseline
+    ({}, [{"sku": "PAD-21", "qty": 5}, {"sku": "INK-11", "qty": 1}], ["same_items", "total_paise"]),
+    ({"expected": "PENDING"}, None, ["decision"]),
+    ({"total_paise": 1}, None, ["total_paise"]),
+    ({"expected": "PENDING", "total_paise": 1}, [{"sku": "PAD-21", "qty": 5}],
+     ["same_items", "decision", "total_paise"]),
+    ({}, None, []),
+]
+
+
+@pytest.mark.parametrize(("changes", "proposal", "mismatches"), EXPLAINED)
+def test_explain_names_the_failed_comparisons(tmp_path, changes, proposal, mismatches):
+    case = json.loads((ROOT / "examples/cart.json").read_text(encoding="utf-8"))
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps({**case, **changes}), encoding="utf-8")
+    command = [sys.executable, "-m", "mcp_server.replay", str(path)]
+    if proposal is not None:
+        (tmp_path / "proposal").write_text(json.dumps(proposal), encoding="utf-8")
+        command += ["--proposal", str(tmp_path / "proposal")]
+    plain = subprocess.run(command, cwd=ROOT, capture_output=True, check=False)
+    explained = subprocess.run([*command, "--explain"], cwd=ROOT, capture_output=True, check=False)
+    assert plain.returncode == explained.returncode == int(bool(mismatches)), explained.stderr
+    default = json.loads(plain.stdout)
+    assert "mismatches" not in default
+    assert json.loads(explained.stdout) == {**default, "mismatches": mismatches}
+
+
+def test_explain_a_same_price_substitution():
+    result = subprocess.run([sys.executable, "-m", "mcp_server.replay", "examples/cart-substitution.json",
+                             "--proposal", "examples/agent-substitution.json", "--explain"],
+                            cwd=ROOT, capture_output=True, check=False)
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["mismatches"] == ["same_items"]
+    assert b"INK" not in result.stdout
+
+
+def test_explain_reports_a_failed_audit(monkeypatch):
+    from mcp_server import replay
+
+    monkeypatch.setattr(replay.store, "verify_audit", lambda: {"ok": False})
+    case = json.loads((ROOT / "examples/cart.json").read_text(encoding="utf-8"))
+    assert replay.replay(case, explain=True)["mismatches"] == ["audit_ok"]
+
 SCHEMA_PATH = ROOT / "docs" / "cart-v1.schema.json"
 FIXTURE_PATHS = (
     ROOT / "examples" / "cart.json",

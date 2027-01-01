@@ -143,6 +143,15 @@ The CLI creates a temporary signed mission, evaluates the proposal through the m
 
 Exit 0 means the rule, total and SKU quantities match the saved expectation. Exit 1 means a mismatch or audit failure. Exit 2 means invalid inputs, including unknown SKUs. The optional proposal is a JSON array of SKU and quantity objects, in any order. Use trusted baseline files and keep model output separate. Never let the model supply the baseline.
 
+To see which comparison failed, add `--explain` to a file or folder command. Each result then has a `mismatches` list
+with the names of the failed comparisons, always in the order `same_items`, `decision`, `total_paise`, `audit_ok`.
+It is empty when the case matched. An invalid file keeps its `error` and has no list.
+With `--junit`, the names appear in the JSON lines only and the XML report stays the same.
+
+```sh
+python -m mcp_server.replay examples/cart.json --proposal examples/agent-cart.json --explain
+```
+
 ## Catch a substitution at the same price
 
 The buyer asked for black ink. The agent chose blue. Both cost ₹1,000 and

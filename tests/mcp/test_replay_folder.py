@@ -85,6 +85,17 @@ def test_empty_directory_and_ambiguous_proposal(tmp_path, monkeypatch, capsys):
     assert status == 2 and not rows and "single fixture" in err
 
 
+def test_folder_explains_each_case(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "a.json").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "b.json").write_text(json.dumps({**cart, "expected": "PENDING"}), encoding="utf-8")
+    (tmp_path / "c.json").write_text("{", encoding="utf-8")
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--explain")
+    assert status == 1 and not err
+    assert [r.get("mismatches") for r in rows] == [[], ["decision"], None, None]
+    assert rows[2]["error"] and rows[3] == {"summary": {"matched": 1, "failed": 2}}
+
+
 def test_folder_runs_mixed_case_json_extensions(tmp_path, monkeypatch, capsys):
     cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
     (tmp_path / "good.json").write_text(json.dumps(cart), encoding="utf-8")
@@ -244,3 +255,21 @@ def test_junit_does_not_overwrite_fixture(tmp_path, monkeypatch, capsys):
     status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", fixture)
     assert status == 2 and "overwrite a fixture" in err
     assert fixture.read_bytes() == before
+
+
+def test_junit_and_explain_together(tmp_path, monkeypatch, capsys):
+    cart = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    (tmp_path / "a.json").write_text(json.dumps(cart), encoding="utf-8")
+    cart["total_paise"] += 1
+    (tmp_path / "b.json").write_text(json.dumps(cart), encoding="utf-8")
+    (tmp_path / "c.json").write_text("{", encoding="utf-8")
+    plain, explained = tmp_path / "plain.xml", tmp_path / "explained.xml"
+
+    invoke(monkeypatch, capsys, tmp_path, "--junit", plain)
+    status, rows, err = invoke(monkeypatch, capsys, tmp_path, "--junit", explained, "--explain")
+    assert status == 1 and not err
+    assert rows[0]["mismatches"] == [] and rows[1]["mismatches"] == ["total_paise"]
+    assert "error" in rows[2] and "mismatches" not in rows[2]
+    assert rows[-1] == {"summary": {"matched": 1, "failed": 2}}
+    # The names go to the JSON lines only: the report is the same with and without --explain.
+    assert explained.read_bytes() == plain.read_bytes()
