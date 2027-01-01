@@ -2738,3 +2738,57 @@ def test_invalid_ids_through_tools_call(tmp_path):
         unknown = _call_mcp("get_order", {"order_id": "ord_missing"})["result"]
         assert unknown["structuredContent"] == {"error": "unknown order ord_missing"}
         assert _call_mcp("list_orders", {})["result"]["structuredContent"] == {"orders": []}
+
+
+@pytest.mark.parametrize("raw_id", ["m_nope", " m_nope ", "\tm_nope\n"])
+def test_list_orders_rejects_unknown_mission_id(setup, raw_id):
+    c, _, _ = setup
+    resp = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": raw_id}})
+    result = resp["result"]
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": "unknown mission m_nope"}
+
+
+@pytest.mark.parametrize("pad", [" {} ", "\t{}\t", "\n{}\n", *[f"{s}{{}}{s}" for s in INVISIBLE_SPACES]])
+def test_list_orders_ignores_spaces_around_valid_mission_id(setup, pad):
+    c, mid, _ = setup
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
+    order = c.tool("place_order", approval_id=proposal["approval_id"])
+
+    exact = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": mid}})["result"]
+    assert exact["isError"] is False
+    assert [o["order_id"] for o in exact["structuredContent"]["orders"]] == [order["order_id"]]
+
+    padded = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": pad.format(mid)}})["result"]
+    assert padded["isError"] is False
+    assert padded["structuredContent"] == exact["structuredContent"]
+
+
+def test_list_orders_does_not_trim_zero_width_space(setup):
+    c, mid, _ = setup
+    zw = f"\u200b{mid}\u200b"
+    result = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": zw}})["result"]
+    assert result["isError"] is True
+    assert result["structuredContent"] == {"error": f"unknown mission {zw}"}
+
+
+def test_list_orders_known_empty_mission_and_omitted_mission(setup):
+    c, mid, home = setup
+    empty_res = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": mid}})["result"]
+    assert empty_res["isError"] is False
+    assert empty_res["structuredContent"] == {"orders": []}
+
+    proposal = c.tool("propose_purchase", mission_id=mid, items=[{"sku": cheapest(c, "books"), "qty": 1}])
+    order = c.tool("place_order", approval_id=proposal["approval_id"])
+
+    r2 = cli(home, "mission", "new", "--budget", "500", "--category", "books")
+    assert r2.returncode == 0, r2.stderr
+    mid2 = json.loads(r2.stdout)["mission_id"]
+
+    still_empty = c.call("tools/call", {"name": "list_orders", "arguments": {"mission_id": mid2}})["result"]
+    assert still_empty["isError"] is False
+    assert still_empty["structuredContent"] == {"orders": []}
+
+    all_orders = c.call("tools/call", {"name": "list_orders", "arguments": {}})["result"]
+    assert all_orders["isError"] is False
+    assert [o["order_id"] for o in all_orders["structuredContent"]["orders"]] == [order["order_id"]]

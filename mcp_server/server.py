@@ -758,6 +758,8 @@ def tool_list_orders(mission_id: str | None = None) -> dict[str, Any]:
         mission_id = mission_id.strip()
         if not mission_id:
             return {"error": "mission_id must not be blank."}
+        if mission_id not in store.missions():
+            return {"error": f"unknown mission {mission_id}"}
     os_ = [o for o in store.orders().values() if not mission_id or o["mission_id"] == mission_id]
     return {"orders": sorted(os_, key=lambda o: o["created_at"])}
 
